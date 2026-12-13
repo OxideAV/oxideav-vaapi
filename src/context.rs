@@ -2,7 +2,7 @@
 //!
 //! A VA-API decode context is created from:
 //!
-//! * a [`Config`](crate::config::Config) (profile + entrypoint + attrs),
+//! * a [`Config`] (profile + entrypoint + attrs),
 //! * a coded `(width, height)` — for H.264 this must be MB-aligned,
 //!   so 1080-line content is allocated as 1088 lines internally,
 //! * a set of `VASurfaceID` "render targets" — the GPU writes
