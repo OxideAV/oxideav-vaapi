@@ -15,7 +15,7 @@
 //!    device are all present in [`KNOWN_CODECS`] — proving the
 //!    refactor (engine.rs ↔ profiles.rs) hasn't drifted.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 #![cfg(feature = "registry")]
 
 use std::path::Path;

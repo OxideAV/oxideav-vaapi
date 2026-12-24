@@ -12,7 +12,7 @@
 //! "device 1 = Intel iHD" check) skip when `engine_info()` reports
 //! fewer than that many working devices.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 #![cfg(feature = "registry")]
 
 use oxideav_core::{CodecId, CodecParameters, MediaType};

@@ -18,7 +18,7 @@
 //!    `VAConfigAttribRTFormat` and assert `VA_RT_FORMAT_YUV420`
 //!    (bit 0x01) is set.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 
 use std::path::Path;
 

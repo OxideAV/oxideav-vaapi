@@ -4,7 +4,7 @@
 //! `tests/fixtures/*.md5`). Skipped on hosts without a VA-API driver for
 //! the codec.
 #![cfg(all(
-    target_os = "linux",
+    any(target_os = "linux", target_os = "fullrust"),
     feature = "system-loader",
     feature = "hevc",
     feature = "h264",

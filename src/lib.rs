@@ -1,4 +1,8 @@
-#![cfg(any(target_os = "linux", not(feature = "system-loader")))]
+#![cfg(any(
+    target_os = "linux",
+    target_os = "fullrust",
+    not(feature = "system-loader")
+))]
 //! Linux VA-API hardware decode/encode bridge.
 //!
 //! This crate is a **runtime-loaded** bridge to the
@@ -13,7 +17,8 @@
 //! * No bindgen, no `*-sys` crate, no autoconf gymnastics. Symbol
 //!   resolution and `VAStatus` propagation is all done by hand.
 //!
-//! The crate is gated to `cfg(target_os = "linux")` at the source
+//! The crate is gated to Linux and fullrust (`cfg(any(target_os = "linux",
+//! target_os = "fullrust"))`) at the source
 //! level: on macOS / Windows the entire crate compiles to an empty
 //! rlib, and consumers (umbrella `oxideav`) gate the `register` call
 //! behind the same cfg. Without the default `system-loader` feature it

@@ -7,7 +7,7 @@
 //! `nvidia-vaapi-driver 0.0.16`) sees `/dev/dri/renderD128` and
 //! `/dev/dri/renderD129`, both reporting the NVDEC vendor string.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 #![cfg(feature = "registry")]
 
 #[test]

@@ -18,10 +18,11 @@
 //! The dev box this crate is being developed on takes path #2.
 //! These tests must pass in both regimes without modification.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 
 use std::path::Path;
 
+use oscall::AsHandle as _;
 use oxideav_vaapi::{Display, VaError, sys};
 
 const RENDER_NODE: &str = "/dev/dri/renderD128";
@@ -56,17 +57,14 @@ fn drm_fd_opens() {
         eprintln!("skipping: {RENDER_NODE} not present (no GPU exposed in this environment)");
         return;
     }
-    // SAFETY: `path` is a NUL-terminated literal.
-    let path = b"/dev/dri/renderD128\0";
-    let fd = unsafe { libc::open(path.as_ptr() as *const _, libc::O_RDWR | libc::O_CLOEXEC) };
+    // oscall opens close-on-exec; dropping the handle closes it.
+    let rw = oscall::fs::OpenOptions::new().read(true).write(true);
+    let node = oscall::fs::open(RENDER_NODE, &rw);
     assert!(
-        fd >= 0,
-        "libc::open(/dev/dri/renderD128, O_RDWR) failed: {}",
-        std::io::Error::last_os_error()
+        node.is_ok(),
+        "open({RENDER_NODE}, O_RDWR) failed: {:?}",
+        node.err()
     );
-    // Always close on success.
-    let rc = unsafe { libc::close(fd) };
-    assert_eq!(rc, 0, "close() of valid fd returned non-zero");
 }
 
 #[test]
@@ -83,15 +81,15 @@ fn va_get_display_drm_returns_non_null() {
         }
     };
 
-    let path = b"/dev/dri/renderD128\0";
-    let fd = unsafe { libc::open(path.as_ptr() as *const _, libc::O_RDWR | libc::O_CLOEXEC) };
-    if fd < 0 {
-        eprintln!(
-            "skipping: open(/dev/dri/renderD128) failed: {}",
-            std::io::Error::last_os_error()
-        );
-        return;
-    }
+    let rw = oscall::fs::OpenOptions::new().read(true).write(true);
+    let node = match oscall::fs::open(RENDER_NODE, &rw) {
+        Ok(node) => node,
+        Err(e) => {
+            eprintln!("skipping: open({RENDER_NODE}) failed: {e}");
+            return;
+        }
+    };
+    let fd = node.as_handle().as_raw();
 
     // SAFETY: `fd` is a valid render-node descriptor; libva-drm dups
     // it internally on success.
@@ -102,8 +100,8 @@ fn va_get_display_drm_returns_non_null() {
     );
 
     // Don't bother calling vaInitialize/vaTerminate here — the next
-    // test exercises that. Just close our fd.
-    let _ = unsafe { libc::close(fd) };
+    // test exercises that. Dropping `node` closes our fd.
+    drop(node);
 }
 
 /// **Headline test for Round 2.**

@@ -756,23 +756,35 @@ fn load_vtable_system() -> Result<Vtable, String> {
         va_query_image_formats: sym!(libva, "vaQueryImageFormats", FnVaQueryImageFormats),
         va_max_num_image_formats: sym!(libva, "vaMaxNumImageFormats", FnVaMaxNumImageFormats),
         va_get_display_drm: sym!(libva_drm, "vaGetDisplayDRM", FnVaGetDisplayDRM),
-        open: libc_open,
-        close: libc_close,
+        open: sys_open,
+        close: sys_close,
         _libraries: Some((libva, libva_drm)),
     })
 }
 
+/// `openat(2)`'s "relative to the current directory" descriptor.
 #[cfg(feature = "system-loader")]
-unsafe extern "C" fn libc_open(path: *const c_char, flags: i32) -> i32 {
-    // Linux flag values (`O_RDWR_CLOEXEC`), the target's own here.
-    // SAFETY: the caller passes a NUL-terminated path.
-    unsafe { libc::open(path, flags) }
+const AT_FDCWD: i32 = -100;
+
+#[cfg(feature = "system-loader")]
+unsafe extern "C" fn sys_open(path: *const c_char, flags: i32) -> i32 {
+    // A direct system call, so this works without a libc in the process
+    // (static fullrust builds). The flags are Linux's (`O_RDWR_CLOEXEC`).
+    // SAFETY: the caller passes a NUL-terminated path, and `flags` are
+    // `openat` flags.
+    match unsafe { oscall::raw::linux::syscall!(OPENAT, AT_FDCWD, path, flags, 0) } {
+        Ok(fd) => fd as i32,
+        Err(_) => -1,
+    }
 }
 
 #[cfg(feature = "system-loader")]
-unsafe extern "C" fn libc_close(fd: i32) -> i32 {
-    // SAFETY: closing a descriptor has no memory-safety preconditions.
-    unsafe { libc::close(fd) }
+unsafe extern "C" fn sys_close(fd: i32) -> i32 {
+    // SAFETY: the caller owns `fd` and gives it up here.
+    match unsafe { oscall::raw::linux::syscall!(CLOSE, fd) } {
+        Ok(_) => 0,
+        Err(_) => -1,
+    }
 }
 
 #[cfg(feature = "system-loader")]

@@ -18,7 +18,7 @@
 //! 3. **Anything else** — decoded output is non-trivial but doesn't
 //!    match ffmpeg. We surface the diff number; this is news.
 #![cfg(all(feature = "system-loader", feature = "bitstream"))]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 
 use std::path::Path;
 use std::process::{Command, Stdio};

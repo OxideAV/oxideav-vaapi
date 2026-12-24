@@ -19,7 +19,7 @@
 //! always reports zero, because that driver only wraps NVDEC. This test
 //! is the canonical way to confirm that fact on a given host.
 #![cfg(feature = "system-loader")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "fullrust"))]
 
 use std::path::Path;
 

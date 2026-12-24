@@ -8,7 +8,11 @@
 //! runs on any host. Set `OXIDEAV_VAAPI_WRITE_GOLDEN=1` to rewrite the
 //! dumps.
 #![cfg(all(
-    any(target_os = "linux", not(feature = "system-loader")),
+    any(
+        target_os = "linux",
+        target_os = "fullrust",
+        not(feature = "system-loader")
+    ),
     feature = "hevc",
     feature = "h264",
     feature = "vp9",
