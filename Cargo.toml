@@ -16,7 +16,7 @@ categories = ["multimedia::encoding", "multimedia::video", "hardware-support"]
 # `oxideav-core` is gated behind the default-on `registry` feature so
 # tooling consumers can depend on `oxideav-vaapi` with
 # `default-features = false` and avoid the framework dependency tree.
-oxideav-core = { version = "0.1", optional = true }
+oxideav-core = { version = "0.3", optional = true }
 # Header parsing for every decoding front end (`bitstream` feature;
 # target-independent): H.264 / HEVC parameter sets, slice headers and
 # reference picture management, VP9 uncompressed headers, AV1 sequence /
