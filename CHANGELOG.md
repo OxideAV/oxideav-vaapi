@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.10](https://github.com/OxideAV/oxideav-vaapi/compare/v0.0.9...v0.0.10) - 2027-01-01
+
+### Fixed
+
+- batch VA capability probes and accept unknown size limits
+
 ## [0.0.9](https://github.com/OxideAV/oxideav-vaapi/compare/v0.0.8...v0.0.9) - 2027-01-01
 
 ### Other
