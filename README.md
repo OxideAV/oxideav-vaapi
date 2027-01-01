@@ -64,7 +64,11 @@ the bridge never depends on a software codec crate. It translates those
 headers into the VA parameter buffers and moves pixels back out.
 `tests/va_buffers.rs` pins every buffer they submit, byte for byte,
 against golden dumps through a recording libva stand-in (no GPU), and
-`tests/hardware_decode.rs` decodes whole streams on a real driver.
+`tests/hardware_decode.rs` compares the NV12 output of real drivers
+against software decoding. HEVC, VP9 and AV1 also run at 320×192,
+since a driver can advertise a profile yet reject a 128×72 context.
+The smaller streams still run wherever the driver accepts that size.
+See the [fixture generation commands](tests/fixtures/wide/README.md).
 
 ## Capability probing
 
