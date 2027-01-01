@@ -118,3 +118,64 @@ fn h264_high_supports_yuv420_render_target() {
          VA_RT_FORMAT_YUV420 (0x01) for H.264 High decode"
     );
 }
+
+#[test]
+fn batch_attributes_preserve_order_and_match_individual_queries() {
+    let Some(display) = open_display_or_skip() else {
+        return;
+    };
+    let profile = profile::VAProfileH264High;
+    let entry = entrypoint::VAEntrypointVLD;
+    let cfg = Config::new(&display, profile, entry, &[]).unwrap();
+    let kinds = [
+        attrib::VAConfigAttribMaxPictureHeight,
+        attrib::VAConfigAttribRTFormat,
+        attrib::VAConfigAttribMaxPictureWidth,
+    ];
+    assert_eq!(cfg.get_attributes([]).unwrap(), []);
+    let values = cfg.get_attributes(kinds).unwrap();
+    for (kind, value) in kinds.into_iter().zip(values) {
+        assert_eq!(cfg.get_attribute(kind).unwrap(), value);
+    }
+    let supported = cfg.supported_attributes().unwrap();
+    for attr in &supported {
+        assert_ne!(attr.value, oxideav_vaapi::sys::VA_ATTRIB_NOT_SUPPORTED);
+        assert_eq!(cfg.get_attribute(attr.ty).unwrap(), Some(attr.value));
+    }
+    assert!(
+        supported
+            .iter()
+            .any(|a| a.ty == attrib::VAConfigAttribRTFormat)
+    );
+    oxideav_vaapi::session::check_decode(
+        &display,
+        profile,
+        oxideav_vaapi::session::SurfaceFormat::Nv12,
+        320,
+        240,
+    )
+    .unwrap();
+}
+
+#[cfg(feature = "registry")]
+#[test]
+fn h264_factory_registration_matches_the_driver_and_keeps_software_preferred() {
+    use oxideav_core::{CodecId, RuntimeContext};
+    let mut ctx = RuntimeContext::new();
+    oxideav_vaapi::register(&mut ctx);
+    let id = CodecId::new("h264");
+    let entries = ctx.codecs.implementations(&id);
+    if !oxideav_vaapi::host_supports_codec_decode("h264") {
+        assert!(entries.is_empty());
+        return;
+    }
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert!(entry.make_decoder.is_some());
+    assert!(entry.make_encoder.is_none());
+    assert!(entry.caps.hardware_accelerated);
+    assert_eq!(entry.engine_id, Some("vaapi"));
+    assert!(entry.engine_probe.is_some());
+    assert_eq!(entry.caps.priority, oxideav_vaapi::H264_DECODE_PRIORITY);
+    assert!(entry.caps.priority > oxideav_core::CodecCapabilities::video("software").priority);
+}

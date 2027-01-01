@@ -643,27 +643,71 @@ pub fn check_decode(
             "no VLD for VA profile {profile}"
         )));
     }
-    let get = |kind| {
-        crate::config::get_attribute(display.raw(), profile, entrypoint::VAEntrypointVLD, kind)
-    };
-    match get(attrib::VAConfigAttribRTFormat) {
-        Ok(Some(rt)) if rt & format.rt_format() != 0 => {}
-        _ => {
-            return Err(DecodeError::Unsupported(format!(
-                "VA profile {profile}: no render target format {:#x}",
-                format.rt_format()
-            )));
-        }
+    let attributes = crate::config::probe(
+        display,
+        profile,
+        entrypoint::VAEntrypointVLD,
+        [
+            attrib::VAConfigAttribRTFormat,
+            attrib::VAConfigAttribMaxPictureWidth,
+            attrib::VAConfigAttribMaxPictureHeight,
+        ],
+    );
+    check_limits(profile, format, width, height, attributes)
+}
+
+fn check_limits(
+    profile: i32,
+    format: SurfaceFormat,
+    width: u32,
+    height: u32,
+    [rt, w, h]: [Option<u32>; 3],
+) -> Result<(), DecodeError> {
+    if width == 0 || height == 0 {
+        return Err(DecodeError::Unsupported("empty decode surface".into()));
     }
-    if let Ok(Some(w)) = get(attrib::VAConfigAttribMaxPictureWidth)
+    if rt.unwrap_or(0) & format.rt_format() == 0 {
+        return Err(DecodeError::Unsupported(format!(
+            "VA profile {profile}: no render target format {:#x}",
+            format.rt_format()
+        )));
+    }
+    if let Some(w) = crate::config::dimension(w)
         && width > w
     {
         return Err(DecodeError::Unsupported(format!("width {width} > {w}")));
     }
-    if let Ok(Some(h)) = get(attrib::VAConfigAttribMaxPictureHeight)
+    if let Some(h) = crate::config::dimension(h)
         && height > h
     {
         return Err(DecodeError::Unsupported(format!("height {height} > {h}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    #[test]
+    fn zero_limits_are_unknown_but_empty_pictures_are_invalid() {
+        let format = SurfaceFormat::Nv12;
+        let rt = Some(format.rt_format());
+        for unknown in [None, Some(0)] {
+            let attrs = [rt, unknown, unknown];
+            assert!(check_limits(1, format, 1920, 1080, attrs).is_ok());
+            assert!(check_limits(1, format, 0, 1080, attrs).is_err());
+            assert!(check_limits(1, format, 1920, 0, attrs).is_err());
+            assert!(check_limits(1, format, 1920, 1080, [unknown, None, None]).is_err());
+        }
+    }
+
+    #[test]
+    fn each_limit_and_bit_depth_is_checked_independently() {
+        let format = SurfaceFormat::P010;
+        let rt = Some(format.rt_format());
+        assert!(check_limits(2, format, 3840, 2160, [rt, Some(3840), Some(2160)]).is_ok());
+        assert!(check_limits(2, format, 3840, 2160, [rt, Some(3839), Some(0)]).is_err());
+        assert!(check_limits(2, format, 3840, 2160, [rt, None, Some(2159)]).is_err());
+        assert!(check_limits(2, SurfaceFormat::Nv12, 3840, 2160, [rt, None, None]).is_err());
+    }
 }

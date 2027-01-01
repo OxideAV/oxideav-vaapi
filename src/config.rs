@@ -131,15 +131,17 @@ impl<'d> Config<'d> {
         get_attribute(self.dpy, self.profile, self.entrypoint, attrib_type)
     }
 
-    /// Query a fixed list of attribute types and return their values
-    /// (a `None` element means the driver said `VA_ATTRIB_NOT_SUPPORTED`).
-    ///
-    /// VA-API has no "list everything supported" call — the API
-    /// requires the caller to provide the types it cares about.
-    /// `Config::supported_attributes` walks a vendor-portable
-    /// shortlist (`RTFormat`, `DecSliceMode`, `MaxPictureWidth`,
-    /// `MaxPictureHeight`, `RateControl`) and returns the populated
-    /// values for each one the driver answered.
+    /// Read several attributes in one call, preserving their order.
+    /// Unsupported entries are `None`. An empty request is a no-op.
+    pub fn get_attributes<const N: usize>(
+        &self,
+        types: [i32; N],
+    ) -> Result<[Option<u32>; N], VaError> {
+        query(self.dpy, self.profile, self.entrypoint, types)
+    }
+
+    /// Return the supported entries from a fixed shortlist of render
+    /// target, slice mode, picture size and rate control attributes.
     pub fn supported_attributes(&self) -> Result<Vec<VAConfigAttrib>, VaError> {
         supported_attributes(self.dpy, self.profile, self.entrypoint)
     }
@@ -171,45 +173,42 @@ pub fn supported_attributes(
     profile: i32,
     entrypoint: i32,
 ) -> Result<Vec<VAConfigAttrib>, VaError> {
-    let vt = sys::vtable().map_err(|e| VaError::Sys(e.to_string()))?;
-
-    // The shortlist of attribute types we surface — every working
-    // VA-API driver knows about RTFormat for any decode profile;
-    // the rest may report VA_ATTRIB_NOT_SUPPORTED depending on
-    // codec/entrypoint.
-    let mut list: [VAConfigAttrib; 5] = [
-        VAConfigAttrib {
-            ty: attrib::VAConfigAttribRTFormat,
-            value: 0,
-        },
-        VAConfigAttrib {
-            ty: attrib::VAConfigAttribDecSliceMode,
-            value: 0,
-        },
-        VAConfigAttrib {
-            ty: attrib::VAConfigAttribMaxPictureWidth,
-            value: 0,
-        },
-        VAConfigAttrib {
-            ty: attrib::VAConfigAttribMaxPictureHeight,
-            value: 0,
-        },
-        VAConfigAttrib {
-            ty: attrib::VAConfigAttribRateControl,
-            value: 0,
-        },
+    let types = [
+        attrib::VAConfigAttribRTFormat,
+        attrib::VAConfigAttribDecSliceMode,
+        attrib::VAConfigAttribMaxPictureWidth,
+        attrib::VAConfigAttribMaxPictureHeight,
+        attrib::VAConfigAttribRateControl,
     ];
+    let values = query(dpy, profile, entrypoint, types)?;
+    Ok(types
+        .into_iter()
+        .zip(values)
+        .filter_map(|(ty, value)| value.map(|value| VAConfigAttrib { ty, value }))
+        .collect())
+}
 
-    // SAFETY: list is valid for `len()` writes and outlives the call.
+fn query<const N: usize>(
+    dpy: VADisplay,
+    profile: i32,
+    entrypoint: i32,
+    types: [i32; N],
+) -> Result<[Option<u32>; N], VaError> {
+    if N == 0 {
+        return Ok([None; N]);
+    }
+    let count =
+        i32::try_from(N).map_err(|_| VaError::Sys("too many configuration attributes".into()))?;
+    let vt = sys::vtable().map_err(|e| VaError::Sys(e.to_string()))?;
+    let mut list = types.map(|ty| VAConfigAttrib {
+        ty,
+        value: VA_ATTRIB_NOT_SUPPORTED,
+    });
+    // SAFETY: the stack array has exactly count entries and lives for
+    // the entire call. libva writes the answer into each value field.
     let status = unsafe {
         crate::host::native(|| {
-            (vt.va_get_config_attributes)(
-                dpy,
-                profile,
-                entrypoint,
-                list.as_mut_ptr(),
-                list.len() as i32,
-            )
+            (vt.va_get_config_attributes)(dpy, profile, entrypoint, list.as_mut_ptr(), count)
         })
     };
     if status != VA_STATUS_SUCCESS {
@@ -218,11 +217,31 @@ pub fn supported_attributes(
             message: error_str(vt, status),
         });
     }
+    Ok(list.map(|a| (a.value != VA_ATTRIB_NOT_SUPPORTED).then_some(a.value)))
+}
 
-    Ok(list
-        .into_iter()
-        .filter(|a| a.value != VA_ATTRIB_NOT_SUPPORTED)
-        .collect())
+/// Best-effort capability probing. Some drivers reject the entire
+/// request if one optional attribute is unavailable. Retry individually
+/// only on that path, preserving e.g. a supported render-target format.
+pub(crate) fn probe<const N: usize>(
+    display: &Display,
+    profile: i32,
+    entrypoint: i32,
+    types: [i32; N],
+) -> [Option<u32>; N] {
+    query(display.raw(), profile, entrypoint, types).unwrap_or_else(|_| {
+        types.map(|ty| {
+            get_attribute(display.raw(), profile, entrypoint, ty)
+                .ok()
+                .flatten()
+        })
+    })
+}
+
+/// Some drivers use zero for an unknown limit. Format masks, unlike
+/// dimensions, must keep zero as a meaningful answer.
+pub(crate) fn dimension(value: Option<u32>) -> Option<u32> {
+    value.filter(|&v| v > 0)
 }
 
 /// Standalone helper: read one attribute value for a
@@ -237,26 +256,5 @@ pub fn get_attribute(
     entrypoint: i32,
     attrib_type: i32,
 ) -> Result<Option<u32>, VaError> {
-    let vt = sys::vtable().map_err(|e| VaError::Sys(e.to_string()))?;
-    let mut one = [VAConfigAttrib {
-        ty: attrib_type,
-        value: 0,
-    }];
-    // SAFETY: `one` is valid for one write.
-    let status = unsafe {
-        crate::host::native(|| {
-            (vt.va_get_config_attributes)(dpy, profile, entrypoint, one.as_mut_ptr(), 1)
-        })
-    };
-    if status != VA_STATUS_SUCCESS {
-        return Err(VaError::Va {
-            status,
-            message: error_str(vt, status),
-        });
-    }
-    Ok(if one[0].value == VA_ATTRIB_NOT_SUPPORTED {
-        None
-    } else {
-        Some(one[0].value)
-    })
+    Ok(query(dpy, profile, entrypoint, [attrib_type])?[0])
 }

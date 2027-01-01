@@ -243,10 +243,8 @@ fn collect_codecs(dpy: &Display, matrix: &EntrypointMatrix) -> Vec<HwCodecCaps> 
 /// family and return the maximum reported `MaxPictureWidth` /
 /// `MaxPictureHeight` across all of them.
 ///
-/// Round 9: uses the pre-built [`EntrypointMatrix`] for the membership
-/// check so the only FFI traffic per pair is the
-/// [`vaGetConfigAttributes`] call itself — no
-/// [`vaQueryConfigEntrypoints`] retries.
+/// Use the pre-built [`EntrypointMatrix`] for membership and request
+/// both limits together for each supported pair.
 ///
 /// The libva spec says `vaGetConfigAttributes` returns
 /// `VA_ATTRIB_NOT_SUPPORTED = 0x80000000` for attributes the driver
@@ -276,29 +274,17 @@ fn max_dims_across(
             if !matrix.is_supported(*p, *ep) {
                 continue;
             }
-            // Driver advertises this `(profile, entrypoint)` pair —
-            // ask for both width and height. Errors are silenced
-            // because libva can return UNSUPPORTED on a profile that
-            // is technically advertised but won't compile a config;
-            // the caller wants the best available answer, not an error.
-            if let Ok(Some(v)) = config::get_attribute(
-                dpy.raw(),
+            let [width, height] = config::probe(
+                dpy,
                 p.raw(),
                 *ep,
-                attrib::VAConfigAttribMaxPictureWidth,
-            ) && v != 0
-            {
-                max_w = Some(max_w.map_or(v, |cur| cur.max(v)));
-            }
-            if let Ok(Some(v)) = config::get_attribute(
-                dpy.raw(),
-                p.raw(),
-                *ep,
-                attrib::VAConfigAttribMaxPictureHeight,
-            ) && v != 0
-            {
-                max_h = Some(max_h.map_or(v, |cur| cur.max(v)));
-            }
+                [
+                    attrib::VAConfigAttribMaxPictureWidth,
+                    attrib::VAConfigAttribMaxPictureHeight,
+                ],
+            );
+            max_w = max_w.max(config::dimension(width));
+            max_h = max_h.max(config::dimension(height));
         }
     }
 
